@@ -22,8 +22,8 @@ export default defineConfig(({ command, isPreview }) => ({
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        theme_color: '#2e7d32',
-        background_color: '#f6f8f6',
+        theme_color: '#0d2c1e',
+        background_color: '#0d2c1e',
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

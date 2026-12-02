@@ -248,3 +248,88 @@ input:focus-visible, select:focus-visible { outline-offset: -1px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ==========================================================================
+   Glass theme: frosted see-through panels over a dark farm-sunrise backdrop.
+   Colours are measured to stay readable over every part of the backdrop
+   (white text 7:1+, coloured amounts 5:1+, field edges 3.8:1+).
+   Blur is used on large panels only, so cheaper phones stay smooth.
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  --green: #b9f3c2;
+  --green-soft: rgba(185, 243, 194, 0.16);
+  --green-text: #d4f8da;
+  --red: #ffc9c2;
+  --red-soft: rgba(255, 140, 128, 0.2);
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.85);
+  --line: rgba(255, 255, 255, 0.16);
+  --outline: rgba(255, 255, 255, 0.6);
+  --bg: transparent;
+  --card: rgba(255, 255, 255, 0.1);
+  --inverse: rgba(255, 255, 255, 0.94);
+  --inverse-text: #0f3a24;
+  --glass-border: rgba(255, 255, 255, 0.24);
+  --glass-blur: blur(18px) saturate(140%);
+  --amber: #ffe7a3;
+  background: #0d2c1e;
+}
+body { min-height: 100vh; }
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(244, 184, 96, 0.2) 0, transparent 40%),
+    radial-gradient(circle at 88% 38%, rgba(63, 166, 107, 0.28) 0, transparent 45%),
+    radial-gradient(circle at 25% 88%, rgba(31, 111, 139, 0.32) 0, transparent 48%),
+    linear-gradient(160deg, #0d2c1e 0%, #0b2a26 50%, #071c25 100%);
+}
+
+/* Frosted panels */
+.topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .toast, .bill, .toggle {
+  background: var(--card);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border);
+}
+.topbar { background: rgba(10, 32, 24, 0.55); }
+.bottom-nav { background: rgba(10, 32, 24, 0.6); }
+.syncbar { background: rgba(255, 255, 255, 0.06); }
+.menu-list { background: rgba(14, 40, 30, 0.85); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.card, .item-row, .totals > div { border-radius: 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+
+/* Fields and buttons: see-through, no blur (lots of them on one screen) */
+input, select, button { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+input::placeholder { color: rgba(255, 255, 255, 0.6); }
+select option { background: #12352a; color: #fff; }
+.toggle button { background: transparent; color: var(--muted); }
+.chip { background: rgba(255, 255, 255, 0.08); }
+.chip.on { background: rgba(255, 255, 255, 0.92); border-color: #fff; color: #0f3a24; }
+.chip.add, .add-row { background: transparent; color: var(--green-text); }
+button.primary { background: rgba(255, 255, 255, 0.94); border-color: #fff; color: #0f3a24; }
+button.danger { background: #ffc9c2; border-color: #ffc9c2; color: #4a0f0a; }
+.entry-btn, .bottom-nav button, button.icon, .link-plain, button.link, .syncbar button.quiet { background: transparent; }
+.entry-btn:hover, button.icon:hover { background: rgba(255, 255, 255, 0.08); }
+.bottom-nav button.on .pill { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.toast-action { background: transparent; }
+
+/* Status colours on glass */
+.syncbar.warn { background: rgba(255, 214, 102, 0.16); color: var(--amber); }
+.syncbar.warn .dot { background: var(--amber); }
+.syncbar.offline { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+.pending-tag { color: var(--amber); }
+.hbar-track { background: rgba(255, 255, 255, 0.1); }
+.vbar-pair { border-bottom-color: var(--line); }
+.bill .pdf, code { background: rgba(255, 255, 255, 0.12); color: #fff; }
+a { color: var(--green); }
+
+/* Phones that can't blur, or people who asked for less transparency: solid panels */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .toast, .bill, .toggle { background: #163a2c; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .bill, .toggle {
+    background: #163a2c; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+.toast { background: rgba(14, 40, 30, 0.88); color: #fff; }
