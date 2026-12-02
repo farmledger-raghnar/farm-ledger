@@ -10,6 +10,28 @@ import { getOutbox, markNeedsSignIn, syncNow } from './sync.js';
 
 const SYNC_EVERY_MS = 5 * 60 * 1000;
 
+// Bottom navigation: filled icon for the open tab, outlined for the others.
+const TABS = [
+  {
+    id: 'add',
+    label: 'Add',
+    filled: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4v2z',
+    outline: 'M13 7h-2v4H7v2h4v4h2v-4h4v-2h-4V7zm-1-5a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z',
+  },
+  {
+    id: 'entries',
+    label: 'Entries',
+    filled: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm8 8h-6v-2h6v2zm0-4h-6v-2h6v2zm0-4h-6V7h6v2z',
+    outline: 'M19 5v14H5V5h14m0-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM11 7h6v2h-6V7zm0 4h6v2h-6v-2zm0 4h6v2h-6v-2zM7 7h2v2H7V7zm0 4h2v2H7v-2zm0 4h2v2H7v-2z',
+  },
+  {
+    id: 'stats',
+    label: 'Analytics',
+    filled: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z',
+    outline: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H5V5h14v14zM7 10h2v7H7v-7zm4-3h2v10h-2V7zm4 6h2v4h-2v-4z',
+  },
+];
+
 const BOOK_KEY = 'farmledger.book';
 
 function loadBook() {
@@ -151,18 +173,16 @@ export default function App() {
             <AnalyticsView book={book} active={tab === 'stats'} />
           </div>
           <nav className="bottom-nav" aria-label="Main">
-            <button className={tab === 'add' ? 'on' : ''} onClick={() => setTab('add')}>
-              <span aria-hidden="true">＋</span>
-              Add
-            </button>
-            <button className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>
-              <span aria-hidden="true">☰</span>
-              Entries
-            </button>
-            <button className={tab === 'stats' ? 'on' : ''} onClick={() => setTab('stats')}>
-              <span aria-hidden="true">▥</span>
-              Analytics
-            </button>
+            {TABS.map((t) => (
+              <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+                <span className="pill" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d={tab === t.id ? t.filled : t.outline} />
+                  </svg>
+                </span>
+                {t.label}
+              </button>
+            ))}
           </nav>
         </>
       ) : (

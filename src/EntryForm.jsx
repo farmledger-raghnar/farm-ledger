@@ -396,12 +396,13 @@ export default function EntryForm({ book }) {
   return (
     <main className="screen">
       <form onSubmit={handleSave} className="stack" noValidate>
-        <div className="toggle" role="radiogroup" aria-label="Entry type">
-          <button type="button" className={type === 'expense' ? 'on expense' : ''} onClick={() => chooseType('expense')}>
-            Expense
+        <h1 className="screen-title">New entry</h1>
+        <div className="toggle" role="group" aria-label="Entry type">
+          <button type="button" aria-pressed={type === 'expense'} className={type === 'expense' ? 'on expense' : ''} onClick={() => chooseType('expense')}>
+            {type === 'expense' && <span aria-hidden="true">✓ </span>}Expense
           </button>
-          <button type="button" className={type === 'income' ? 'on income' : ''} onClick={() => chooseType('income')}>
-            Income
+          <button type="button" aria-pressed={type === 'income'} className={type === 'income' ? 'on income' : ''} onClick={() => chooseType('income')}>
+            {type === 'income' && <span aria-hidden="true">✓ </span>}Income
           </button>
         </div>
 
@@ -419,8 +420,10 @@ export default function EntryForm({ book }) {
                 type="button"
                 key={c.value}
                 className={`chip ${category === c.value ? 'on' : ''}`}
+                aria-pressed={category === c.value}
                 onClick={() => chooseCategory(c)}
               >
+                {category === c.value && <span className="tick" aria-hidden="true">✓</span>}
                 {c.value}
               </button>
             ))}

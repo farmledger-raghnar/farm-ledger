@@ -467,12 +467,12 @@ function EditEntry({ entry, lists, bookId, onCancel, onSaved, onDelete }) {
       ))}
 
       <div className="stack">
-        <div className="toggle">
-          <button type="button" className={form.type === 'expense' ? 'on expense' : ''} onClick={() => set('type', 'expense')}>
-            Expense
+        <div className="toggle" role="group" aria-label="Entry type">
+          <button type="button" aria-pressed={form.type === 'expense'} className={form.type === 'expense' ? 'on expense' : ''} onClick={() => set('type', 'expense')}>
+            {form.type === 'expense' && <span aria-hidden="true">✓ </span>}Expense
           </button>
-          <button type="button" className={form.type === 'income' ? 'on income' : ''} onClick={() => set('type', 'income')}>
-            Income
+          <button type="button" aria-pressed={form.type === 'income'} className={form.type === 'income' ? 'on income' : ''} onClick={() => set('type', 'income')}>
+            {form.type === 'income' && <span aria-hidden="true">✓ </span>}Income
           </button>
         </div>
 
