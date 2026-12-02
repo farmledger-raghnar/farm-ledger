@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getSavedUser, hasValidToken, missingConfig, signIn, signOut } from './google.js';
 import ConnectSheet from './ConnectSheet.jsx';
 import EntryForm from './EntryForm.jsx';
+import EntriesView from './EntriesView.jsx';
 import { sheetUrl } from './sheets.js';
 
 const BOOK_KEY = 'farmledger.book';
@@ -19,6 +20,7 @@ export default function App() {
   const [user, setUser] = useState(() => (hasValidToken() ? getSavedUser() : null));
   const [book, setBook] = useState(loadBook);
   const [signingIn, setSigningIn] = useState(false);
+  const [tab, setTab] = useState('add');
   const [error, setError] = useState('');
 
   if (missing.length) return <MissingConfig missing={missing} />;
@@ -88,7 +90,25 @@ export default function App() {
         />
       </header>
       {book ? (
-        <EntryForm book={book} user={user} onExpired={handleExpired} />
+        <>
+          {/* Both screens stay mounted so a half-filled form isn't lost when switching. */}
+          <div hidden={tab !== 'add'}>
+            <EntryForm book={book} user={user} onExpired={handleExpired} />
+          </div>
+          <div hidden={tab !== 'entries'}>
+            <EntriesView book={book} active={tab === 'entries'} />
+          </div>
+          <nav className="bottom-nav" aria-label="Main">
+            <button className={tab === 'add' ? 'on' : ''} onClick={() => setTab('add')}>
+              <span aria-hidden="true">＋</span>
+              Add
+            </button>
+            <button className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>
+              <span aria-hidden="true">☰</span>
+              Entries
+            </button>
+          </nav>
+        </>
       ) : (
         <ConnectSheet user={user} onConnected={handleConnected} onExpired={handleExpired} />
       )}

@@ -263,6 +263,42 @@ export function addEntries(id, entries) {
   return appendRecords(id, TABS.entries, entries);
 }
 
+// Every entry, including deleted ones (the caller filters).
+export function readEntries(id) {
+  return readRecords(id, TABS.entries).then((rows) => rows.filter((r) => r.id));
+}
+
+// Rewrites one entry's row. The row is found by its id just before writing,
+// because rows can move if someone sorts or deletes rows in the sheet.
+// If someone else changed the entry since it was loaded, nothing is written.
+export async function updateEntry(id, original, changes) {
+  const headers = await headersOf(id, TABS.entries, true);
+  const idCol = columnLetter(headers.indexOf('id'));
+  const ids = await api(`/${id}/values/${range(TABS.entries, `${idCol}:${idCol}`)}`);
+  const rowIndex = (ids.values || []).findIndex((r, i) => i > 0 && String(r[0]) === String(original.id));
+  if (rowIndex < 1) {
+    throw new Error("This entry wasn't found in the sheet. It may have been removed there. Refresh the list.");
+  }
+  const rowNumber = rowIndex + 1;
+  const rowRange = range(TABS.entries, `A${rowNumber}:${columnLetter(headers.length - 1)}${rowNumber}`);
+
+  const current = await api(`/${id}/values/${rowRange}?valueRenderOption=UNFORMATTED_VALUE`);
+  const cells = current.values?.[0] || [];
+  const stored = Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? '']));
+  if (String(stored.updated_at) !== String(original.updated_at)) {
+    const err = new Error('Someone changed this entry while you were editing. Refresh the list and try again.');
+    err.conflict = true;
+    throw err;
+  }
+
+  const record = { ...stored, ...changes, updated_at: new Date().toISOString() };
+  await api(`/${id}/values/${rowRange}?valueInputOption=RAW`, {
+    method: 'PUT',
+    body: { values: [toRow(headers, record)] },
+  });
+  return record;
+}
+
 export async function recentEntries(id, count = 5) {
   const rows = await readRecords(id, TABS.entries);
   return rows
