@@ -123,6 +123,7 @@ export default function EntryForm({ book }) {
     setCategory(c.value);
     setRows((rs) => rs.map((r) => (r.item ? r : { ...r, unit: c.unit || '' })));
     setErrors((e) => ({ ...e, category: undefined }));
+    setSaveError(null);
   }
 
   // ---- Bills ----------------------------------------------------------------
@@ -187,7 +188,16 @@ export default function EntryForm({ book }) {
       else if (isLabour && r.quantity && !(num(r.workers) > 0)) e[`row${r.key}`] = 'Enter the number of workers';
     }
     setErrors(e);
-    return Object.keys(e).length === 0;
+    const messages = [...new Set(Object.values(e))];
+    if (messages.length) {
+      setSaveError({ message: `Not saved yet: ${messages.join('. ')}.` });
+      // Bring the first problem into view; it may be far above the Save button.
+      setTimeout(() => {
+        document.querySelector('form .field .error, form .items .error')?.closest('.field, .item-row, .items')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 0);
+    }
+    return messages.length === 0;
   }
 
   async function handleSave(ev, { moreFromBill = false } = {}) {

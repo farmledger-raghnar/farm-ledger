@@ -111,7 +111,17 @@ const columnLetter = (index) => {
 
 // Brings an older Farm Ledger sheet up to the current version. Upgrades only
 // ever ADD columns or settings, so existing rows are never touched.
-export async function ensureSchema(id) {
+// Calls that overlap (e.g. a screen loading twice) share one run, so the
+// upgrade is never applied twice.
+const schemaRuns = {};
+export function ensureSchema(id) {
+  schemaRuns[id] ||= runEnsureSchema(id).finally(() => {
+    setTimeout(() => delete schemaRuns[id], 5000);
+  });
+  return schemaRuns[id];
+}
+
+async function runEnsureSchema(id) {
   const meta = await readMeta(id);
   if (meta.template !== TEMPLATE_NAME) throw new Error('This sheet is not set up for Farm Ledger any more.');
   const version = Number(meta.schema_version || 0);
