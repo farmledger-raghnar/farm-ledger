@@ -250,89 +250,190 @@ input:focus-visible, select:focus-visible { outline-offset: -1px; }
 }
 
 /* ==========================================================================
-   Glass theme: frosted see-through panels over a dark farm-sunrise backdrop.
-   Colours are measured to stay readable over every part of the backdrop
-   (white text 7:1+, coloured amounts 5:1+, field edges 3.8:1+).
-   Blur is used on large panels only, so cheaper phones stay smooth.
+   Liquid Glass theme, Peacock palette.
+   - Page: deep teal backdrop with teal, blue and gold glows.
+   - Content (cards, lists, forms) sits on solid dark-teal panels so text
+     stays easy to read (white 9:1+, gold and pink amounts 7:1+).
+   - Controls float above as clear glass capsules: a bright rim, a soft
+     shine, and in Chrome-based browsers the glass also bends what's behind.
+   - Heavy glass effects are kept to the few big floating controls so
+     cheaper phones stay smooth.
    ========================================================================== */
 :root {
   color-scheme: dark;
-  --green: #b9f3c2;
-  --green-soft: rgba(185, 243, 194, 0.16);
-  --green-text: #d4f8da;
-  --red: #ffc9c2;
+  --green: #f2d98b;            /* money in, links, focus: peacock gold */
+  --green-soft: rgba(242, 217, 139, 0.16);
+  --green-text: #f7e7b4;
+  --red: #ffc9c2;              /* money out */
   --red-soft: rgba(255, 140, 128, 0.2);
   --text: #ffffff;
-  --muted: rgba(255, 255, 255, 0.85);
-  --line: rgba(255, 255, 255, 0.16);
-  --outline: rgba(255, 255, 255, 0.6);
+  --muted: rgba(255, 255, 255, 0.82);
+  --line: rgba(255, 255, 255, 0.12);
+  --outline: rgba(255, 255, 255, 0.55);
   --bg: transparent;
-  --card: rgba(255, 255, 255, 0.1);
+  --card: rgba(3, 32, 36, 0.8);
   --inverse: rgba(255, 255, 255, 0.94);
-  --inverse-text: #0f3a24;
-  --glass-border: rgba(255, 255, 255, 0.24);
-  --glass-blur: blur(18px) saturate(140%);
+  --inverse-text: #032b2f;
   --amber: #ffe7a3;
-  background: #0d2c1e;
+  --gold-fill: rgba(240, 206, 120, 0.92);
+  --on-gold: #1f1a05;
+  --glass-tint: rgba(0, 0, 0, 0.24);
+  --glass-rim:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 0 18px rgba(255, 255, 255, 0.1);
+  --glass-drop: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --glass-filter: blur(2px) saturate(180%) brightness(1.08);
+  --radius: 14px;
+  background: #032b2f;
 }
 body { min-height: 100vh; }
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(circle at 18% 12%, rgba(244, 184, 96, 0.2) 0, transparent 40%),
-    radial-gradient(circle at 88% 38%, rgba(63, 166, 107, 0.28) 0, transparent 45%),
-    radial-gradient(circle at 25% 88%, rgba(31, 111, 139, 0.32) 0, transparent 48%),
-    linear-gradient(160deg, #0d2c1e 0%, #0b2a26 50%, #071c25 100%);
+    radial-gradient(circle at 18% 12%, rgba(0, 168, 150, 0.42) 0, transparent 34%),
+    radial-gradient(circle at 85% 30%, rgba(2, 128, 144, 0.42) 0, transparent 36%),
+    radial-gradient(circle at 20% 70%, rgba(233, 196, 106, 0.26) 0, transparent 34%),
+    radial-gradient(circle at 80% 92%, rgba(5, 102, 141, 0.42) 0, transparent 36%),
+    linear-gradient(160deg, #032b2f 0%, #04363d 50%, #021d24 100%);
 }
+h1, .screen-title { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.01em; }
 
-/* Frosted panels */
-.topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .toast, .bill, .toggle {
-  background: var(--card);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-color: var(--glass-border);
+/* ---- Content: solid panels ---- */
+.card, .item-row, .totals > div, .bill, .day, .recent, .menu-list {
+  background: var(--card); border: 1px solid var(--line); border-radius: 22px;
 }
-.topbar { background: rgba(10, 32, 24, 0.55); }
-.bottom-nav { background: rgba(10, 32, 24, 0.6); }
-.syncbar { background: rgba(255, 255, 255, 0.06); }
-.menu-list { background: rgba(14, 40, 30, 0.85); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
-.card, .item-row, .totals > div { border-radius: 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.card, .item-row { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+.totals > div { border-radius: 18px; }
+.day { padding: 10px 14px 4px; }
+.day-head { border-bottom-color: var(--line); }
+.day .entry-btn:last-child { border-bottom: 0; }
+.recent { padding: 12px 14px 4px; }
+.recent .entry:last-child { border-bottom: 0; }
+.menu-list {
+  top: 54px; border-radius: 20px; background: rgba(3, 32, 36, 0.94);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.menu-list a, .menu-list button { border-radius: 12px; min-height: 44px; }
+.menu-list a:hover, .menu-list button:hover { background: rgba(255, 255, 255, 0.08); }
 
-/* Fields and buttons: see-through, no blur (lots of them on one screen) */
-input, select, button { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+/* Fields */
+input, select {
+  background: rgba(255, 255, 255, 0.07); color: var(--text); border-color: var(--outline); border-radius: var(--radius);
+}
 input::placeholder { color: rgba(255, 255, 255, 0.6); }
-select option { background: #12352a; color: #fff; }
-.toggle button { background: transparent; color: var(--muted); }
-.chip { background: rgba(255, 255, 255, 0.08); }
-.chip.on { background: rgba(255, 255, 255, 0.92); border-color: #fff; color: #0f3a24; }
-.chip.add, .add-row { background: transparent; color: var(--green-text); }
-button.primary { background: rgba(255, 255, 255, 0.94); border-color: #fff; color: #0f3a24; }
-button.danger { background: #ffc9c2; border-color: #ffc9c2; color: #4a0f0a; }
-.entry-btn, .bottom-nav button, button.icon, .link-plain, button.link, .syncbar button.quiet { background: transparent; }
-.entry-btn:hover, button.icon:hover { background: rgba(255, 255, 255, 0.08); }
-.bottom-nav button.on .pill { background: rgba(255, 255, 255, 0.22); color: #fff; }
-.toast-action { background: transparent; }
+select option { background: #04363d; color: #fff; }
 
-/* Status colours on glass */
-.syncbar.warn { background: rgba(255, 214, 102, 0.16); color: var(--amber); }
+/* ---- Controls: clear glass capsules ---- */
+button { background: rgba(255, 255, 255, 0.07); color: var(--text); border-radius: 999px; }
+.glassy, .topbar .brand, .topbar button.icon, .bottom-nav, .toggle, .chip, button.primary, .syncbar {
+  position: relative; isolation: isolate;
+  background: var(--glass-tint); border: 0;
+  box-shadow: var(--glass-rim), var(--glass-drop);
+}
+/* the shine: a soft highlight on the upper-left of every glass control */
+.topbar .brand::after, .topbar button.icon::after, .bottom-nav::after, .toggle::after, .chip::after, button.primary::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(120% 90% at 20% -10%, rgba(255, 255, 255, 0.32), transparent 60%);
+}
+/* only the big floating pieces get the see-through glass effect */
+.topbar .brand, .topbar button.icon, .bottom-nav, .toggle {
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+}
+.refract .topbar .brand, .refract .topbar button.icon, .refract .bottom-nav, .refract .toggle {
+  -webkit-backdrop-filter: url(#lens) var(--glass-filter); backdrop-filter: url(#lens) var(--glass-filter);
+}
+
+/* Floating top bar: a capsule with the logo and name, and a round menu button */
+.topbar {
+  background: transparent; border: 0; padding: 10px 12px; pointer-events: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.topbar > * { pointer-events: auto; }
+.topbar .brand { border-radius: 999px; padding: 6px 16px 6px 6px; max-width: calc(100% - 60px); }
+.topbar .logo.small { width: 36px; height: 36px; }
+.topbar button.icon { width: 48px; height: 48px; border-radius: 50%; }
+.topbar button.icon:hover { background: rgba(255, 255, 255, 0.12); }
+
+/* Sync status: a quiet glass strip under the top bar */
+.syncbar { position: static; margin: 2px 12px 6px; border-radius: 18px; max-width: 496px; }
+@media (min-width: 521px) { .syncbar { margin: 2px auto 6px; } }
+.syncbar.warn { background: rgba(255, 214, 102, 0.18); color: var(--amber); }
 .syncbar.warn .dot { background: var(--amber); }
-.syncbar.offline { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+.syncbar.offline { background: rgba(0, 0, 0, 0.3); color: var(--muted); }
+.syncbar button.quiet { background: transparent; color: var(--green); }
+
+/* Expense / Income: a capsule with a glass thumb that slides to the chosen side */
+.toggle { border-radius: 999px; padding: 4px; overflow: visible; }
+.toggle::before {
+  content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px; z-index: 0;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 10px rgba(255, 255, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.toggle:has(button.on:last-child)::before { transform: translateX(100%); }
+.toggle:not(:has(button.on))::before { opacity: 0; }
+.toggle button { position: relative; z-index: 1; background: transparent; border-radius: 999px; color: var(--muted); font-weight: 600; }
+.toggle button.on.expense { background: transparent; color: var(--red); font-weight: 700; }
+.toggle button.on.income { background: transparent; color: var(--green); font-weight: 700; }
+
+/* Category chips */
+.chip { background: rgba(255, 255, 255, 0.06); color: var(--text); font-weight: 600; transition: transform 0.2s; }
+.chip:active { transform: scale(1.06); }
+.chip.on { background: var(--gold-fill); color: var(--on-gold); }
+.chip.add, .add-row { background: transparent; color: var(--green-text); border: 1px dashed var(--outline); box-shadow: none; }
+
+/* Buttons */
+button.primary { background: var(--gold-fill); color: var(--on-gold); font-weight: 800; transition: transform 0.2s; }
+button.primary:active { transform: scale(0.97); }
+button.danger { background: #ffc9c2; border-color: #ffc9c2; color: #4a0f0a; }
+.entry-btn, .bottom-nav button, button.icon, .link-plain, button.link, .toast-action { background: transparent; }
+.entry-btn { border-radius: 0; }
+.entry-btn:hover { background: rgba(255, 255, 255, 0.06); }
+.search-row button.on { background: var(--green-soft); color: var(--green-text); border-color: var(--green); }
+
+/* Floating tab bar: a capsule above the bottom edge that shrinks while you scroll down */
+.app { padding-bottom: 120px; }
+.bottom-nav {
+  position: fixed; left: 50%; right: auto; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: auto; max-width: calc(100% - 24px); display: flex; gap: 2px; padding: 5px; border-radius: 999px;
+}
+.bottom-nav button {
+  min-height: 56px; padding: 6px 18px; border-radius: 999px; gap: 2px; color: var(--text); font-weight: 600;
+  transition: padding 0.35s;
+}
+.bottom-nav .pill { width: auto; height: auto; background: none !important; }
+.bottom-nav button.on { background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 10px rgba(255, 255, 255, 0.2); }
+.bottom-nav.compact button { padding: 6px 14px; }
+.bottom-nav.compact .tab-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Snackbar sits above the floating tab bar */
+.toast {
+  bottom: calc(96px + env(safe-area-inset-bottom)); border-radius: 18px; background: rgba(3, 32, 36, 0.94); color: #fff;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.toast-action { border-radius: 999px; }
+
+/* Status colours */
 .pending-tag { color: var(--amber); }
 .hbar-track { background: rgba(255, 255, 255, 0.1); }
-.vbar-pair { border-bottom-color: var(--line); }
 .bill .pdf, code { background: rgba(255, 255, 255, 0.12); color: #fff; }
 a { color: var(--green); }
 
-/* Phones that can't blur, or people who asked for less transparency: solid panels */
+/* Phones that can't do see-through glass, or people who asked for less transparency: solid controls */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .toast, .bill, .toggle { background: #163a2c; }
+  .topbar .brand, .topbar button.icon, .bottom-nav, .toggle, .menu-list, .toast { background: #08454b; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .topbar, .syncbar, .bottom-nav, .card, .item-row, .totals > div, .menu-list, .bill, .toggle {
-    background: #163a2c; -webkit-backdrop-filter: none; backdrop-filter: none;
+  .topbar .brand, .topbar button.icon, .bottom-nav, .toggle, .syncbar, .menu-list, .toast {
+    background: #08454b; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
+  .card, .item-row, .totals > div, .bill, .day, .recent { background: #052f34; }
 }
-.toast { background: rgba(14, 40, 30, 0.88); color: #fff; }
 
 /* App name on the sign-in screen */
 .app-name { font-size: 2.5rem; font-weight: 800; letter-spacing: 0.12em; margin: 4px 0 0; }

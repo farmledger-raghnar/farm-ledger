@@ -51,6 +51,7 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [tab, setTab] = useState('add');
   const [error, setError] = useState('');
+  const compactNav = useCompactOnScroll();
 
   // Google's sign-in script is loaded early, and an expired sign-in is renewed
   // by the next tap on a button.
@@ -173,7 +174,7 @@ export default function App() {
           <div hidden={tab !== 'stats'}>
             <AnalyticsView book={book} active={tab === 'stats'} />
           </div>
-          <nav className="bottom-nav" aria-label="Main">
+          <nav className={compactNav ? 'bottom-nav compact' : 'bottom-nav'} aria-label="Main">
             {TABS.map((t) => (
               <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
                 <span className="pill" aria-hidden="true">
@@ -181,7 +182,7 @@ export default function App() {
                     <path d={tab === t.id ? t.filled : t.outline} />
                   </svg>
                 </span>
-                {t.label}
+                <span className="tab-label">{t.label}</span>
               </button>
             ))}
           </nav>
@@ -213,6 +214,24 @@ function Menu({ book, onChangeSheet, onSignOut }) {
       )}
     </div>
   );
+}
+
+// The floating tab bar gets smaller while you scroll down through a list and
+// grows back as soon as you scroll up, so more of the screen shows content.
+function useCompactOnScroll() {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 6) return;
+      setCompact(y > 40 && y > last);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return compact;
 }
 
 function Logo({ small }) {
