@@ -82,9 +82,58 @@ export async function inspectSheet(id) {
   return { title, status: 'foreign' };
 }
 
-async function readMeta(id) {
+export async function readMeta(id) {
   const data = await api(`/${id}/values/${range(TABS.meta, 'A2:B')}`);
   return Object.fromEntries((data.values || []).map(([k, v]) => [k, v]));
+}
+
+export async function setMetaValue(id, key, value) {
+  const data = await api(`/${id}/values/${range(TABS.meta, 'A:A')}`);
+  const rowIndex = (data.values || []).findIndex((r) => r[0] === key);
+  if (rowIndex >= 0) {
+    await api(`/${id}/values/${range(TABS.meta, `B${rowIndex + 1}`)}?valueInputOption=RAW`, {
+      method: 'PUT',
+      body: { values: [[value]] },
+    });
+  } else {
+    await api(`/${id}/values/${range(TABS.meta, 'A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST',
+      body: { values: [[key, value]] },
+    });
+  }
+}
+
+const columnLetter = (index) => {
+  let s = '';
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+
+// Brings an older Farm Ledger sheet up to the current version. Upgrades only
+// ever ADD columns or settings, so existing rows are never touched.
+export async function ensureSchema(id) {
+  const meta = await readMeta(id);
+  if (meta.template !== TEMPLATE_NAME) throw new Error('This sheet is not set up for Farm Ledger any more.');
+  const version = Number(meta.schema_version || 0);
+  if (version > SCHEMA_VERSION)
+    throw new Error('This sheet was set up by a newer version of Farm Ledger. Refresh the page to get the latest app.');
+
+  if (version < 2) {
+    const headers = await headersOf(id, TABS.entries, true);
+    if (!headers.includes('bill_id')) {
+      await api(`/${id}/values/${range(TABS.entries, `${columnLetter(headers.length)}1`)}?valueInputOption=RAW`, {
+        method: 'PUT',
+        body: { values: [['bill_id']] },
+      });
+      delete headerCache[`${id}/${TABS.entries}`];
+    }
+  }
+  if (version < SCHEMA_VERSION) {
+    await setMetaValue(id, 'schema_version', SCHEMA_VERSION);
+    await setMetaValue(id, 'last_upgraded_at', new Date().toISOString());
+    meta.schema_version = String(SCHEMA_VERSION);
+  }
+  return meta;
 }
 
 const TAB_IDS = { [TABS.meta]: 9001, [TABS.lists]: 9002, [TABS.entries]: 9003 };
@@ -148,9 +197,9 @@ export async function setUpBlankSheet(id, existingTabs, user) {
 // ---- Reading and writing rows ---------------------------------------------
 
 const headerCache = {};
-async function headersOf(id, tab) {
+async function headersOf(id, tab, fresh = false) {
   const key = `${id}/${tab}`;
-  if (!headerCache[key]) {
+  if (fresh || !headerCache[key]) {
     const data = await api(`/${id}/values/${range(tab, '1:1')}`);
     headerCache[key] = (data.values?.[0] || []).map((h) => String(h).trim());
   }
@@ -200,8 +249,8 @@ export function addListValues(id, items) {
   );
 }
 
-export function addEntry(id, entry) {
-  return appendRecords(id, TABS.entries, [entry]);
+export function addEntries(id, entries) {
+  return appendRecords(id, TABS.entries, entries);
 }
 
 export async function recentEntries(id, count = 5) {

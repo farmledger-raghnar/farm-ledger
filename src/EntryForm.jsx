@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { NeedsSignIn, signIn } from './google.js';
-import { addEntry, addListValues, newId, readLists, recentEntries } from './sheets.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { NeedsSignIn, pickBillsFolder, signIn } from './google.js';
+import { billFileName, prepareBill, uploadBill } from './drive.js';
+import { addEntries, addListValues, ensureSchema, newId, readLists, recentEntries, setMetaValue } from './sheets.js';
 import { LABOUR_UNIT } from './template.js';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -16,21 +17,36 @@ const num = (v) => {
 };
 const round2 = (n) => Math.round(n * 100) / 100;
 const has = (list, value) => (list || []).some((x) => x.value.toLowerCase() === value.trim().toLowerCase());
+const savedUser = () => JSON.parse(localStorage.getItem('farmledger.user') || '{}');
+const folderKey = (folderId) => `farmledger.folder.${folderId}`;
+
+let rowKey = 0;
+const emptyRow = (unit = '') => ({
+  key: ++rowKey,
+  item: '',
+  workers: '',
+  quantity: '',
+  unit,
+  rate: '',
+  amount: '',
+  amountEdited: false,
+});
+
+function rowAmount(row, isLabour) {
+  if (row.amountEdited) return num(row.amount);
+  return round2(isLabour ? num(row.workers) * num(row.quantity) * num(row.rate) : num(row.quantity) * num(row.rate));
+}
+const rowHasData = (r) => Boolean(r.item.trim() || r.workers || r.quantity || r.rate || r.amount);
 
 export default function EntryForm({ book }) {
+  const [meta, setMeta] = useState(null);
   const [lists, setLists] = useState(null);
   const [recent, setRecent] = useState([]);
   const [loadError, setLoadError] = useState('');
 
   const [type, setType] = useState('expense');
   const [category, setCategory] = useState('');
-  const [item, setItem] = useState('');
-  const [workers, setWorkers] = useState('');
-  const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState('');
-  const [rate, setRate] = useState('');
-  const [amount, setAmount] = useState('');
-  const [amountEdited, setAmountEdited] = useState(false);
+  const [rows, setRows] = useState(() => [emptyRow()]);
   const [date, setDate] = useState(today);
   const [crop, setCrop] = useState('');
   const [season, setSeason] = useState('');
@@ -40,22 +56,33 @@ export default function EntryForm({ book }) {
   const [vendor, setVendor] = useState('');
   const [note, setNote] = useState('');
 
+  // bill: a newly attached file. carriedBill: a bill already uploaded by the
+  // previous save, reused when adding more items from the same bill.
+  const [bill, setBill] = useState(null);
+  const [carriedBill, setCarriedBill] = useState(null);
+  const [billBusy, setBillBusy] = useState('');
+  const [billError, setBillError] = useState('');
+
   const [errors, setErrors] = useState({});
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState('');
   const [saveError, setSaveError] = useState(null);
   const [toast, setToast] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
+  const cameraInput = useRef(null);
+  const fileInput = useRef(null);
 
   async function load() {
     setLoadError('');
     try {
+      const m = await ensureSchema(book.id);
       const [l, r] = await Promise.all([readLists(book.id), recentEntries(book.id)]);
+      setMeta(m);
       setLists(l);
       setRecent(r);
       setCrop((c) => c || l.crop?.[0]?.value || '');
       setSeason((s) => s || l.season?.at(-1)?.value || '');
       setPlot((p) => p || l.plot?.[0]?.value || '');
-      setPaidBy((p) => p || JSON.parse(localStorage.getItem('farmledger.user') || '{}').name || '');
+      setPaidBy((p) => p || savedUser().name || '');
     } catch (e) {
       setLoadError(e.message);
     }
@@ -71,114 +98,196 @@ export default function EntryForm({ book }) {
     [lists, type],
   );
   const categoryInfo = categories.find((c) => c.value === category);
-  const isLabour = (categoryInfo?.unit || unit) === LABOUR_UNIT && type === 'expense';
+  const isLabour = categoryInfo?.unit === LABOUR_UNIT && type === 'expense';
   const items = (lists?.item || []).filter((i) => !category || i.belongsTo === category);
+  const total = round2(rows.reduce((sum, r) => sum + rowAmount(r, isLabour), 0));
+  const hasBill = Boolean(bill || carriedBill);
 
-  const computed = isLabour ? num(workers) * num(quantity) * num(rate) : num(quantity) * num(rate);
-  useEffect(() => {
-    if (!amountEdited) setAmount(computed ? String(round2(computed)) : '');
-  }, [computed, amountEdited]);
+  function updateRow(key, changes) {
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...changes } : r)));
+    setErrors((e) => ({ ...e, rows: undefined, [`row${key}`]: undefined }));
+  }
+
+  function chooseItem(key, value) {
+    const match = (lists?.item || []).find((i) => i.value.toLowerCase() === value.trim().toLowerCase());
+    updateRow(key, match?.unit ? { item: value, unit: match.unit } : { item: value });
+  }
 
   function chooseType(t) {
     setType(t);
     setCategory('');
-    setItem('');
-    setUnit('');
+    setRows((rs) => rs.map((r) => (r.item ? r : { ...r, unit: '' })));
   }
 
   function chooseCategory(c) {
     setCategory(c.value);
-    setItem('');
-    setUnit(c.unit || '');
+    setRows((rs) => rs.map((r) => (r.item ? r : { ...r, unit: c.unit || '' })));
     setErrors((e) => ({ ...e, category: undefined }));
   }
 
-  function chooseItem(value) {
-    setItem(value);
-    const match = (lists?.item || []).find((i) => i.value.toLowerCase() === value.trim().toLowerCase());
-    if (match?.unit) setUnit(match.unit);
+  // ---- Bills ----------------------------------------------------------------
+
+  async function ensureBillsFolder() {
+    const known = meta?.bills_folder_id;
+    if (known && localStorage.getItem(folderKey(known))) return known;
+    setBillBusy(known ? 'Confirm the bills folder in the Google window…' : 'Choose the bills folder in the Google window…');
+    const picked = await pickBillsFolder(known);
+    if (!picked) throw new Error('No folder was chosen, so the bill was not attached.');
+    if (picked.id !== known) {
+      await setMetaValue(book.id, 'bills_folder_id', picked.id);
+      await setMetaValue(book.id, 'bills_folder_name', picked.name);
+      setMeta((m) => ({ ...m, bills_folder_id: picked.id, bills_folder_name: picked.name }));
+    }
+    localStorage.setItem(folderKey(picked.id), '1');
+    return picked.id;
   }
+
+  async function handleFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBillError('');
+    try {
+      setBillBusy('Preparing the bill…');
+      const prepared = await prepareBill(file);
+      const folderId = await ensureBillsFolder();
+      if (bill?.preview) URL.revokeObjectURL(bill.preview);
+      setBill({
+        prepared,
+        folderId,
+        name: file.name,
+        sizeKb: Math.round(prepared.blob.size / 1024),
+        preview: prepared.type.startsWith('image/') ? URL.createObjectURL(prepared.blob) : null,
+      });
+      setCarriedBill(null);
+    } catch (err) {
+      setBillError(err.message);
+    } finally {
+      setBillBusy('');
+    }
+  }
+
+  function removeBill() {
+    if (bill?.preview) URL.revokeObjectURL(bill.preview);
+    setBill(null);
+    setCarriedBill(null);
+    setBillError('');
+  }
+
+  // ---- Saving ---------------------------------------------------------------
 
   function validate() {
     const e = {};
     if (!date) e.date = 'Choose a date';
     if (!category) e.category = 'Choose a category';
-    if (!(num(amount) > 0)) e.amount = 'Enter an amount, or quantity and rate';
-    if (isLabour && quantity && !(num(workers) > 0)) e.workers = 'Enter the number of workers';
+    const filled = rows.filter(rowHasData);
+    if (filled.length === 0) e.rows = 'Enter an amount, or quantity and rate';
+    for (const r of filled) {
+      if (!(rowAmount(r, isLabour) > 0)) e[`row${r.key}`] = 'Enter an amount, or quantity and rate';
+      else if (isLabour && r.quantity && !(num(r.workers) > 0)) e[`row${r.key}`] = 'Enter the number of workers';
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
-  async function handleSave(ev) {
-    ev.preventDefault();
+  async function handleSave(ev, { moreFromBill = false } = {}) {
+    ev?.preventDefault();
     setSaveError(null);
     if (!validate()) return;
 
-    const user = JSON.parse(localStorage.getItem('farmledger.user') || '{}');
+    const user = savedUser();
     const now = new Date().toISOString();
-    const entry = {
-      id: newId(),
-      date,
-      type,
-      crop: crop.trim(),
-      season: season.trim(),
-      plot: plot.trim(),
-      category,
-      item: item.trim(),
-      workers: isLabour && workers ? num(workers) : '',
-      quantity: quantity ? num(quantity) : '',
-      unit: unit.trim(),
-      rate: rate ? num(rate) : '',
-      amount: round2(num(amount)),
-      paid_by: paidBy.trim(),
-      payment_mode: paymentMode.trim(),
-      vendor: vendor.trim(),
-      note: note.trim(),
-      bill_link: '',
-      entered_by: user.email || '',
-      entered_at: now,
-      updated_at: now,
-      is_deleted: 'FALSE',
-    };
+    const filled = rows.filter(rowHasData);
 
-    // Anything typed that isn't in the lists yet is remembered for next time.
-    const additions = [];
-    const remember = (list, value, extra = {}) => {
-      if (value.trim() && !has(lists[list], value) && !additions.some((a) => a.list === list && a.value === value.trim()))
-        additions.push({ list, value: value.trim(), ...extra });
-    };
-    remember('item', item, { belongsTo: category, unit: unit.trim() });
-    remember('unit', unit);
-    remember('crop', crop);
-    remember('season', season);
-    remember('plot', plot);
-    remember('person', paidBy);
-    remember('payment_mode', paymentMode);
-    remember('vendor', vendor);
-
-    setSaving(true);
+    setSaving('Saving…');
     try {
-      await addEntry(book.id, entry);
+      // 1. Upload the bill, if a new one is attached.
+      let billInfo = carriedBill;
+      if (bill) {
+        setSaving('Uploading the bill…');
+        const uploaded = await uploadBill(
+          bill.folderId,
+          bill.prepared,
+          billFileName({ date, category, vendor: vendor.trim() }),
+          `Farm Ledger bill: ${category}${vendor ? `, ${vendor}` : ''}, ${date}`,
+        );
+        billInfo = { billId: newId(), link: uploaded.link };
+      }
+      const billId = billInfo?.billId || (filled.length > 1 ? newId() : '');
+
+      // 2. One row per item; items from one bill share a bill_id.
+      const entries = filled.map((r) => ({
+        id: newId(),
+        date,
+        type,
+        crop: crop.trim(),
+        season: season.trim(),
+        plot: plot.trim(),
+        category,
+        item: r.item.trim(),
+        workers: isLabour && r.workers ? num(r.workers) : '',
+        quantity: r.quantity ? num(r.quantity) : '',
+        unit: r.unit.trim(),
+        rate: r.rate ? num(r.rate) : '',
+        amount: rowAmount(r, isLabour),
+        paid_by: paidBy.trim(),
+        payment_mode: paymentMode.trim(),
+        vendor: vendor.trim(),
+        note: note.trim(),
+        bill_link: billInfo?.link || '',
+        entered_by: user.email || '',
+        entered_at: now,
+        updated_at: now,
+        is_deleted: 'FALSE',
+        bill_id: billId,
+      }));
+
+      // 3. Remember anything new for next time.
+      const additions = [];
+      const remember = (list, value, extra = {}) => {
+        const v = value.trim();
+        if (v && !has(lists[list], v) && !additions.some((a) => a.list === list && a.value.toLowerCase() === v.toLowerCase()))
+          additions.push({ list, value: v, ...extra });
+      };
+      for (const r of filled) {
+        remember('item', r.item, { belongsTo: category, unit: r.unit.trim() });
+        remember('unit', r.unit);
+      }
+      remember('crop', crop);
+      remember('season', season);
+      remember('plot', plot);
+      remember('person', paidBy);
+      remember('payment_mode', paymentMode);
+      remember('vendor', vendor);
+
+      setSaving('Saving to the sheet…');
+      await addEntries(book.id, entries);
       if (additions.length) await addListValues(book.id, additions);
+
+      const totalSaved = entries.reduce((s, x) => s + x.amount, 0);
       setToast(
-        `Saved ${money.format(entry.amount)} to the sheet` +
-          (additions.length ? `. Added ${additions.map((a) => `"${a.value}"`).join(', ')} to your lists.` : ''),
+        `Saved ${entries.length > 1 ? `${entries.length} items, ` : ''}${money.format(totalSaved)}` +
+          (bill ? ' with the bill' : '') +
+          (additions.length ? `. Added ${additions.map((a) => `"${a.value}"`).join(', ')} to your lists.` : '.'),
       );
       setTimeout(() => setToast(''), 5000);
-      setItem('');
-      setWorkers('');
-      setQuantity('');
-      setRate('');
-      setAmount('');
-      setAmountEdited(false);
-      setVendor('');
+
+      // 4. Reset. "More from this bill" keeps the bill, date and vendor.
+      if (bill?.preview) URL.revokeObjectURL(bill.preview);
+      setBill(null);
+      setCarriedBill(moreFromBill && billInfo ? { ...billInfo, billId: billInfo.billId || billId } : null);
+      setRows([emptyRow(moreFromBill ? '' : categoryInfo?.unit || '')]);
+      if (moreFromBill) setCategory('');
+      else setVendor('');
       setNote('');
       setErrors({});
       load();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
+      if (e.folderProblem && bill) localStorage.removeItem(folderKey(bill.folderId));
       setSaveError({ message: e.message, signIn: e instanceof NeedsSignIn || e.status === 401 });
     } finally {
-      setSaving(false);
+      setSaving('');
     }
   }
 
@@ -218,6 +327,12 @@ export default function EntryForm({ book }) {
           </button>
         </div>
 
+        {carriedBill && (
+          <div className="carried">
+            Adding more items from the same bill. <button type="button" onClick={removeBill}>Start a new bill</button>
+          </div>
+        )}
+
         <div className="field">
           <span>Category</span>
           <div className="chips">
@@ -248,88 +363,50 @@ export default function EntryForm({ book }) {
               await addListValues(book.id, [{ list: 'category', value: name, belongsTo: type, unit: defaultUnit }]);
               if (defaultUnit && !has(lists.unit, defaultUnit))
                 await addListValues(book.id, [{ list: 'unit', value: defaultUnit }]);
-              const fresh = await readLists(book.id);
-              setLists(fresh);
+              setLists(await readLists(book.id));
               setAddingCategory(false);
               chooseCategory({ value: name, unit: defaultUnit });
             }}
           />
         )}
 
-        <label className="field">
-          <span>Item</span>
-          <input
-            list="items"
-            value={item}
-            onChange={(e) => chooseItem(e.target.value)}
-            placeholder={category ? `e.g. ${items[0]?.value || 'type a new item'}` : 'Choose a category first'}
-          />
-          <datalist id="items">
-            {items.map((i) => (
-              <option key={i.value} value={i.value} />
-            ))}
-          </datalist>
-        </label>
+        <datalist id="items">
+          {items.map((i) => (
+            <option key={i.value} value={i.value} />
+          ))}
+        </datalist>
+        <datalist id="units">
+          {(lists.unit || []).map((u) => (
+            <option key={u.value} value={u.value} />
+          ))}
+        </datalist>
 
-        {isLabour ? (
-          <div className="grid3">
-            <label className="field">
-              <span>Workers</span>
-              <input inputMode="numeric" value={workers} onChange={(e) => setWorkers(e.target.value)} placeholder="6" />
-              {errors.workers && <small className="error">{errors.workers}</small>}
-            </label>
-            <label className="field">
-              <span>Days</span>
-              <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="2" />
-            </label>
-            <label className="field">
-              <span>Wage / day</span>
-              <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="500" />
-            </label>
-          </div>
-        ) : (
-          <div className="grid3">
-            <label className="field">
-              <span>Quantity</span>
-              <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="10" />
-            </label>
-            <label className="field">
-              <span>Unit</span>
-              <input list="units" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="packet" />
-              <datalist id="units">
-                {(lists.unit || []).map((u) => (
-                  <option key={u.value} value={u.value} />
-                ))}
-              </datalist>
-            </label>
-            <label className="field">
-              <span>Rate{unit ? ` / ${unit}` : ''}</span>
-              <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="450" />
-            </label>
-          </div>
-        )}
+        <div className="items">
+          {rows.map((r, index) => (
+            <ItemRow
+              key={r.key}
+              row={r}
+              index={index}
+              count={rows.length}
+              isLabour={isLabour}
+              category={category}
+              exampleItem={items[0]?.value}
+              error={errors[`row${r.key}`]}
+              onChange={(changes) => updateRow(r.key, changes)}
+              onItem={(value) => chooseItem(r.key, value)}
+              onRemove={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+            />
+          ))}
+          <button type="button" className="add-row" onClick={() => setRows((rs) => [...rs, emptyRow(categoryInfo?.unit || '')])}>
+            + Add another item from this bill
+          </button>
+          {errors.rows && <small className="error">{errors.rows}</small>}
+        </div>
 
-        <label className="field amount">
-          <span>Amount (₹)</span>
-          <input
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value);
-              setAmountEdited(e.target.value !== '');
-              setErrors((x) => ({ ...x, amount: undefined }));
-            }}
-            placeholder="0"
-          />
-          <small className="muted">
-            {computed && !amountEdited
-              ? isLabour
-                ? `${num(workers)} workers × ${num(quantity)} days × ₹${num(rate)}`
-                : `${num(quantity)} ${unit} × ₹${num(rate)}`
-              : 'Worked out from quantity × rate, or type the total'}
-          </small>
-          {errors.amount && <small className="error">{errors.amount}</small>}
-        </label>
+        <div className="total">
+          <span>{rows.length > 1 ? 'Bill total' : 'Total'}</span>
+          <strong>{money.format(total)}</strong>
+        </div>
 
         <div className="grid2">
           <label className="field">
@@ -370,11 +447,55 @@ export default function EntryForm({ book }) {
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
         </label>
 
-        <p className="fineprint">Bill photo upload comes in the next stage.</p>
+        <div className="field">
+          <span>Bill or invoice</span>
+          {bill ? (
+            <div className="bill attached">
+              {bill.preview ? <img src={bill.preview} alt="Bill preview" /> : <div className="pdf">PDF</div>}
+              <div className="bill-info">
+                <div>{bill.name}</div>
+                <small className="muted">
+                  {bill.sizeKb} KB · uploads to {meta?.bills_folder_name || 'your bills folder'} when you save
+                </small>
+              </div>
+              <button type="button" onClick={removeBill} aria-label="Remove bill">
+                Remove
+              </button>
+            </div>
+          ) : carriedBill ? (
+            <div className="bill attached">
+              <div className="pdf">Bill</div>
+              <div className="bill-info">
+                <div>Same bill as the last save</div>
+                <a href={carriedBill.link} target="_blank" rel="noreferrer">
+                  Open bill
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="row">
+              <button type="button" onClick={() => cameraInput.current.click()} disabled={Boolean(billBusy)}>
+                Take photo
+              </button>
+              <button type="button" onClick={() => fileInput.current.click()} disabled={Boolean(billBusy)}>
+                Choose photo or PDF
+              </button>
+            </div>
+          )}
+          <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={handleFile} />
+          <input ref={fileInput} type="file" accept="image/*,application/pdf" hidden onChange={handleFile} />
+          {billBusy && <small className="status">{billBusy}</small>}
+          {billError && <small className="error">{billError}</small>}
+        </div>
 
-        <button className="primary wide" disabled={saving}>
-          {saving ? 'Saving…' : 'Save'}
+        <button className="primary wide" disabled={Boolean(saving)}>
+          {saving || 'Save'}
         </button>
+        {hasBill && !saving && (
+          <button type="button" className="wide" onClick={(e) => handleSave(e, { moreFromBill: true })}>
+            Save, then add another category from this bill
+          </button>
+        )}
         {saveError && (
           <div className="error">
             {saveError.message}{' '}
@@ -401,6 +522,14 @@ export default function EntryForm({ book }) {
               </div>
               <small className="muted">
                 {r.date} · {r.crop || 'No crop'} · {r.paid_by || '—'}
+                {r.bill_link && (
+                  <>
+                    {' · '}
+                    <a href={r.bill_link} target="_blank" rel="noreferrer">
+                      Bill
+                    </a>
+                  </>
+                )}
               </small>
             </div>
             <span className={r.type === 'income' ? 'in' : 'out'}>
@@ -411,6 +540,79 @@ export default function EntryForm({ book }) {
         ))}
       </section>
     </main>
+  );
+}
+
+function ItemRow({ row, index, count, isLabour, category, exampleItem, error, onChange, onItem, onRemove }) {
+  const computed = rowAmount({ ...row, amountEdited: false }, isLabour);
+  const amountValue = row.amountEdited ? row.amount : computed ? String(computed) : '';
+  return (
+    <div className="item-row">
+      <div className="item-head">
+        <span>{count > 1 ? `Item ${index + 1}` : 'Item'}</span>
+        {count > 1 && (
+          <button type="button" className="link" onClick={onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+      <input
+        list="items"
+        value={row.item}
+        onChange={(e) => onItem(e.target.value)}
+        placeholder={category ? `e.g. ${exampleItem || 'type a new item'}` : 'Choose a category first'}
+        aria-label="Item"
+      />
+      {isLabour ? (
+        <div className="grid3">
+          <label className="field">
+            <span>Workers</span>
+            <input inputMode="numeric" value={row.workers} onChange={(e) => onChange({ workers: e.target.value })} placeholder="6" />
+          </label>
+          <label className="field">
+            <span>Days</span>
+            <input inputMode="decimal" value={row.quantity} onChange={(e) => onChange({ quantity: e.target.value })} placeholder="2" />
+          </label>
+          <label className="field">
+            <span>Wage / day</span>
+            <input inputMode="decimal" value={row.rate} onChange={(e) => onChange({ rate: e.target.value })} placeholder="500" />
+          </label>
+        </div>
+      ) : (
+        <div className="grid3">
+          <label className="field">
+            <span>Quantity</span>
+            <input inputMode="decimal" value={row.quantity} onChange={(e) => onChange({ quantity: e.target.value })} placeholder="10" />
+          </label>
+          <label className="field">
+            <span>Unit</span>
+            <input list="units" value={row.unit} onChange={(e) => onChange({ unit: e.target.value })} placeholder="packet" />
+          </label>
+          <label className="field">
+            <span>Rate{row.unit ? ` / ${row.unit}` : ''}</span>
+            <input inputMode="decimal" value={row.rate} onChange={(e) => onChange({ rate: e.target.value })} placeholder="450" />
+          </label>
+        </div>
+      )}
+      <label className="field">
+        <span>Amount (₹)</span>
+        <input
+          className="amount-input"
+          inputMode="decimal"
+          value={amountValue}
+          onChange={(e) => onChange({ amount: e.target.value, amountEdited: e.target.value !== '' })}
+          placeholder="0"
+        />
+        <small className="muted">
+          {computed && !row.amountEdited
+            ? isLabour
+              ? `${num(row.workers)} workers × ${num(row.quantity)} days × ₹${num(row.rate)}`
+              : `${num(row.quantity)} ${row.unit} × ₹${num(row.rate)}`
+            : 'Worked out from quantity × rate, or type the amount'}
+        </small>
+      </label>
+      {error && <small className="error">{error}</small>}
+    </div>
   );
 }
 

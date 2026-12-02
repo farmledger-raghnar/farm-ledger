@@ -145,27 +145,22 @@ export function signOut() {
 
 // ---- Picker -------------------------------------------------------------
 
-// Opens Google's file picker with the pasted sheet pre-selected. Picking it is
-// what grants the app access to that one sheet. Resolves to {id, name, url} or null.
-export async function confirmSheetInPicker(sheetId) {
+// Picking a file or folder in Google's Picker is what grants the app access to it.
+// Resolves to {id, name, url} or null if the user cancels.
+async function openPicker(makeView, title) {
   const oauthToken = getToken();
   await loadScript('https://apis.google.com/js/api.js');
   await new Promise((resolve) => window.gapi.load('picker', resolve));
   const { picker } = window.google;
 
   return new Promise((resolve) => {
-    const view = new picker.DocsView(picker.ViewId.SPREADSHEETS)
-      .setMode(picker.DocsViewMode.LIST)
-      .setIncludeFolders(false);
-    if (sheetId) view.setFileIds(sheetId);
-
-    const builder = new picker.PickerBuilder()
-      .addView(view)
+    new picker.PickerBuilder()
+      .addView(makeView(picker))
       .enableFeature(picker.Feature.SUPPORT_DRIVES)
       .setOAuthToken(oauthToken)
       .setDeveloperKey(API_KEY)
       .setAppId(APP_ID)
-      .setTitle('Select your Farm Ledger sheet, then click Select')
+      .setTitle(title)
       .setCallback((data) => {
         if (data.action === picker.Action.PICKED) {
           const doc = data.docs[0];
@@ -173,7 +168,33 @@ export async function confirmSheetInPicker(sheetId) {
         } else if (data.action === picker.Action.CANCEL) {
           resolve(null);
         }
-      });
-    builder.build().setVisible(true);
+      })
+      .build()
+      .setVisible(true);
   });
+}
+
+// The pasted sheet is shown pre-selected.
+export function confirmSheetInPicker(sheetId) {
+  return openPicker((picker) => {
+    const view = new picker.DocsView(picker.ViewId.SPREADSHEETS)
+      .setMode(picker.DocsViewMode.LIST)
+      .setIncludeFolders(false);
+    if (sheetId) view.setFileIds(sheetId);
+    return view;
+  }, 'Select your Farm Ledger sheet, then click Select');
+}
+
+// For the bills folder. If someone already chose it for this sheet, it is shown
+// pre-selected; otherwise the user browses to it (e.g. Farm > Farm bills).
+export function pickBillsFolder(folderId) {
+  return openPicker((picker) => {
+    const view = new picker.DocsView(picker.ViewId.FOLDERS)
+      .setSelectFolderEnabled(true)
+      .setIncludeFolders(true)
+      .setMimeTypes('application/vnd.google-apps.folder')
+      .setMode(picker.DocsViewMode.LIST);
+    if (folderId) view.setFileIds(folderId);
+    return view;
+  }, folderId ? 'Select the Farm bills folder, then click Select' : 'Choose the folder for bills (e.g. Farm bills), then click Select');
 }

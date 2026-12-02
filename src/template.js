@@ -2,7 +2,9 @@
 // Rules: the app finds columns by header name, never by position. A new schema
 // version may only ADD tabs or columns, never remove or rename them.
 
-export const SCHEMA_VERSION = 1;
+// v1: first release. v2: adds Entries.bill_id (rows from one bill share it)
+//     and _Meta.bills_folder_id (the Drive folder bills are saved to).
+export const SCHEMA_VERSION = 2;
 export const TEMPLATE_NAME = 'farm-ledger';
 
 export const TABS = {
@@ -41,6 +43,7 @@ export const ENTRY_HEADERS = [
   'entered_at',
   'updated_at',
   'is_deleted',
+  'bill_id', // v2
 ];
 
 // Categories whose default unit is "day" are paid per worker per day:

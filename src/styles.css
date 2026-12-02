@@ -116,3 +116,22 @@ input:focus { outline: 2px solid var(--green); outline-offset: -1px; }
 .entry { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .entry .out { color: var(--red); white-space: nowrap; }
 .entry .in { color: var(--green); white-space: nowrap; }
+
+/* Stage 2: several items per bill, bill attachment */
+.items { display: flex; flex-direction: column; gap: 10px; }
+.item-row { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.item-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; color: var(--muted); }
+button.link { border: none; background: none; padding: 2px 4px; color: var(--red); font-size: 13px; }
+.amount-input { font-size: 20px; font-weight: 600; }
+.add-row { border-style: dashed; color: var(--green-text); background: transparent; }
+.total { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 2px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.total strong { font-size: 24px; }
+.bill { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; background: var(--card); }
+.bill.attached { border-color: var(--green); }
+.bill img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+.bill .pdf { width: 56px; height: 56px; border-radius: 6px; background: var(--green-soft); color: var(--green-text); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; }
+.bill-info { flex: 1; min-width: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.bill button { padding: 6px 10px; font-size: 13px; }
+.carried { background: var(--green-soft); color: var(--green-text); border-radius: var(--radius); padding: 10px 12px; font-size: 14px; }
+.carried button { margin-left: 6px; padding: 5px 10px; font-size: 13px; }
+a { color: var(--green); }
