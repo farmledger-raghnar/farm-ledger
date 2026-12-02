@@ -3,6 +3,7 @@ import { getSavedUser, hasValidToken, missingConfig, signIn, signOut } from './g
 import ConnectSheet from './ConnectSheet.jsx';
 import EntryForm from './EntryForm.jsx';
 import EntriesView from './EntriesView.jsx';
+import AnalyticsView from './AnalyticsView.jsx';
 import SyncBar from './SyncBar.jsx';
 import { sheetUrl } from './sheets.js';
 import { getOutbox, markNeedsSignIn, syncNow } from './sync.js';
@@ -132,6 +133,9 @@ export default function App() {
           <div hidden={tab !== 'entries'}>
             <EntriesView book={book} active={tab === 'entries'} />
           </div>
+          <div hidden={tab !== 'stats'}>
+            <AnalyticsView book={book} active={tab === 'stats'} />
+          </div>
           <nav className="bottom-nav" aria-label="Main">
             <button className={tab === 'add' ? 'on' : ''} onClick={() => setTab('add')}>
               <span aria-hidden="true">＋</span>
@@ -140,6 +144,10 @@ export default function App() {
             <button className={tab === 'entries' ? 'on' : ''} onClick={() => setTab('entries')}>
               <span aria-hidden="true">☰</span>
               Entries
+            </button>
+            <button className={tab === 'stats' ? 'on' : ''} onClick={() => setTab('stats')}>
+              <span aria-hidden="true">▥</span>
+              Analytics
             </button>
           </nav>
         </>
