@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NeedsSignIn, pickBillsFolder, signIn } from './google.js';
-import { billFileName, prepareBill, uploadBill } from './drive.js';
-import { addEntries, addListValues, ensureSchema, newId, readLists, recentEntries, setMetaValue } from './sheets.js';
+import { billFileName, prepareBill } from './drive.js';
+import { addListValues, ensureSchema, newId, readEntries, readLists, setMetaValue } from './sheets.js';
+import { cache, getOutbox, keys, markNeedsSignIn, pendingView, queueAdd, subscribe, syncNow } from './sync.js';
 import { LABOUR_UNIT } from './template.js';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -71,27 +72,75 @@ export default function EntryForm({ book }) {
   const cameraInput = useRef(null);
   const fileInput = useRef(null);
 
+  // Reads from Google when possible and keeps a copy on the device; with no
+  // internet (or an expired sign-in) the last copy is used instead.
   async function load() {
     setLoadError('');
+    let m, l, entries;
     try {
-      const m = await ensureSchema(book.id);
-      const [l, r] = await Promise.all([readLists(book.id), recentEntries(book.id)]);
-      setMeta(m);
-      setLists(l);
-      setRecent(r);
-      setCrop((c) => c || l.crop?.[0]?.value || '');
-      setSeason((s) => s || l.season?.at(-1)?.value || '');
-      setPlot((p) => p || l.plot?.[0]?.value || '');
-      setPaidBy((p) => p || savedUser().name || '');
+      m = await ensureSchema(book.id);
+      [l, entries] = await Promise.all([readLists(book.id), readEntries(book.id)]);
+      await Promise.all([
+        cache.set(keys.meta(book.id), m),
+        cache.set(keys.lists(book.id), l),
+        cache.set(keys.entries(book.id), entries),
+      ]);
     } catch (e) {
-      setLoadError(e.message);
+      if (e instanceof NeedsSignIn || e.status === 401) markNeedsSignIn();
+      [m, l, entries] = await Promise.all([
+        cache.get(keys.meta(book.id)),
+        cache.get(keys.lists(book.id)),
+        cache.get(keys.entries(book.id)),
+      ]);
+      if (!l) {
+        setLoadError(
+          e.offline
+            ? "You're offline and this device has no saved copy of your lists yet. Open the app once with internet."
+            : e.message,
+        );
+        return;
+      }
     }
+
+    // Show what's still waiting to sync: new list values and new entries.
+    const ops = await getOutbox(book.id);
+    l = structuredClone(l);
+    for (const op of ops) {
+      for (const a of op.additions || []) {
+        if (!has(l[a.list], a.value)) (l[a.list] ||= []).push({ value: a.value, belongsTo: a.belongsTo || '', unit: a.unit || '' });
+      }
+    }
+    const pending = pendingView(ops).added.reverse();
+    const synced = (entries || [])
+      .filter((r) => r.id && String(r.is_deleted).toUpperCase() !== 'TRUE')
+      .slice(-5)
+      .reverse();
+
+    setMeta(m || {});
+    setLists(l);
+    setRecent([...pending, ...synced].slice(0, 5));
+    setCrop((c) => c || l.crop?.[0]?.value || '');
+    setSeason((s) => s || l.season?.at(-1)?.value || '');
+    setPlot((p) => p || l.plot?.[0]?.value || '');
+    setPaidBy((p) => p || savedUser().name || '');
   }
 
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
+
+  // Reload after each sync, so entries from a friend and synced changes show up.
+  const lastSyncCount = useRef(null);
+  useEffect(
+    () =>
+      subscribe((s) => {
+        if (lastSyncCount.current !== null && s.syncCount !== lastSyncCount.current) load();
+        lastSyncCount.current = s.syncCount;
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [book.id],
+  );
 
   const categories = useMemo(
     () => (lists?.category || []).filter((c) => (c.belongsTo || 'expense') === type),
@@ -131,6 +180,11 @@ export default function EntryForm({ book }) {
   async function ensureBillsFolder() {
     const known = meta?.bills_folder_id;
     if (known && localStorage.getItem(folderKey(known))) return known;
+    if (!navigator.onLine) {
+      throw new Error(
+        "You're offline. The bills folder has to be chosen once with internet; after that, bills can be attached offline.",
+      );
+    }
     setBillBusy(known ? 'Confirm the bills folder in the Google window…' : 'Choose the bills folder in the Google window…');
     const picked = await pickBillsFolder(known);
     if (!picked) throw new Error('No folder was chosen, so the bill was not attached.');
@@ -211,21 +265,11 @@ export default function EntryForm({ book }) {
 
     setSaving('Saving…');
     try {
-      // 1. Upload the bill, if a new one is attached.
-      let billInfo = carriedBill;
-      if (bill) {
-        setSaving('Uploading the bill…');
-        const uploaded = await uploadBill(
-          bill.folderId,
-          bill.prepared,
-          billFileName({ date, category, vendor: vendor.trim() }),
-          `Farm Ledger bill: ${category}${vendor ? `, ${vendor}` : ''}, ${date}`,
-        );
-        billInfo = { billId: newId(), link: uploaded.link };
-      }
-      const billId = billInfo?.billId || (filled.length > 1 ? newId() : '');
+      // 1. Items from one bill share a bill_id. A new bill gets a new one; "more
+      //    from this bill" reuses the previous one, and sync fills in its link.
+      const billId = bill ? newId() : carriedBill?.billId || (filled.length > 1 ? newId() : '');
 
-      // 2. One row per item; items from one bill share a bill_id.
+      // 2. One row per item.
       const entries = filled.map((r) => ({
         id: newId(),
         date,
@@ -244,7 +288,7 @@ export default function EntryForm({ book }) {
         payment_mode: paymentMode.trim(),
         vendor: vendor.trim(),
         note: note.trim(),
-        bill_link: billInfo?.link || '',
+        bill_link: '',
         entered_by: user.email || '',
         entered_at: now,
         updated_at: now,
@@ -270,22 +314,47 @@ export default function EntryForm({ book }) {
       remember('payment_mode', paymentMode);
       remember('vendor', vendor);
 
-      setSaving('Saving to the sheet…');
-      await addEntries(book.id, entries);
-      if (additions.length) await addListValues(book.id, additions);
-
-      const totalSaved = entries.reduce((s, x) => s + x.amount, 0);
-      setToast(
-        `Saved ${entries.length > 1 ? `${entries.length} items, ` : ''}${money.format(totalSaved)}` +
-          (bill ? ' with the bill' : '') +
-          (additions.length ? `. Added ${additions.map((a) => `"${a.value}"`).join(', ')} to your lists.` : '.'),
+      // 4. Keep it on this device first, then try to send it to Google.
+      await queueAdd(book.id, {
+        entries,
+        additions,
+        bill: bill
+          ? {
+              blob: bill.prepared.blob,
+              ext: bill.prepared.ext,
+              type: bill.prepared.type,
+              name: billFileName({ date, category, vendor: vendor.trim() }),
+              description: `Farm Ledger bill: ${category}${vendor ? `, ${vendor}` : ''}, ${date}`,
+              folderId: bill.folderId,
+              billId,
+            }
+          : null,
+        billRef: !bill && carriedBill ? carriedBill.billId : null,
+      });
+      setSaving(bill ? 'Uploading the bill…' : 'Saving to the sheet…');
+      const s = await syncNow(book.id);
+      const stillWaiting = (await getOutbox(book.id)).find(
+        (o) => o.kind === 'add' && o.entries.some((e) => e.id === entries[0].id),
       );
-      setTimeout(() => setToast(''), 5000);
 
-      // 4. Reset. "More from this bill" keeps the bill, date and vendor.
+      const totalSaved = entries.reduce((sum, x) => sum + x.amount, 0);
+      const what = `${entries.length > 1 ? `${entries.length} items, ` : ''}${money.format(totalSaved)}${bill ? ' with the bill' : ''}`;
+      setToast(
+        !stillWaiting
+          ? `Saved ${what} to the sheet` +
+              (additions.length ? `. Added ${additions.map((a) => `"${a.value}"`).join(', ')} to your lists.` : '.')
+          : stillWaiting.error
+            ? `Saved ${what} on this phone, but it couldn't sync: ${stillWaiting.error.message}`
+            : s.needsSignIn
+              ? `Saved ${what} on this phone. Sign in at the top to sync it.`
+              : `Saved ${what} on this phone. It will sync when you're back online.`,
+      );
+      setTimeout(() => setToast(''), 6000);
+
+      // 5. Reset. "More from this bill" keeps the bill, date and vendor.
       if (bill?.preview) URL.revokeObjectURL(bill.preview);
       setBill(null);
-      setCarriedBill(moreFromBill && billInfo ? { ...billInfo, billId: billInfo.billId || billId } : null);
+      setCarriedBill(moreFromBill && billId && (bill || carriedBill) ? { billId } : null);
       setRows([emptyRow(moreFromBill ? '' : categoryInfo?.unit || '')]);
       if (moreFromBill) setCategory('');
       else setVendor('');
@@ -294,8 +363,7 @@ export default function EntryForm({ book }) {
       load();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      if (e.folderProblem && bill) localStorage.removeItem(folderKey(bill.folderId));
-      setSaveError({ message: e.message, signIn: e instanceof NeedsSignIn || e.status === 401 });
+      setSaveError({ message: `Couldn't save on this device: ${e.message}` });
     } finally {
       setSaving('');
     }
@@ -477,9 +545,7 @@ export default function EntryForm({ book }) {
               <div className="pdf">Bill</div>
               <div className="bill-info">
                 <div>Same bill as the last save</div>
-                <a href={carriedBill.link} target="_blank" rel="noreferrer">
-                  Open bill
-                </a>
+                <small className="muted">These items will link to it too.</small>
               </div>
             </div>
           ) : (
@@ -532,6 +598,7 @@ export default function EntryForm({ book }) {
               </div>
               <small className="muted">
                 {r.date} · {r.crop || 'No crop'} · {r.paid_by || '—'}
+                {r._pending && <span className="pending-tag">{r._error ? ' · Not synced' : ' · Waiting to sync'}</span>}
                 {r.bill_link && (
                   <>
                     {' · '}

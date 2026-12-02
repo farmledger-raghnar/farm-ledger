@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getSavedUser, hasValidToken, missingConfig, signIn, signOut } from './google.js';
 import ConnectSheet from './ConnectSheet.jsx';
 import EntryForm from './EntryForm.jsx';
 import EntriesView from './EntriesView.jsx';
+import SyncBar from './SyncBar.jsx';
 import { sheetUrl } from './sheets.js';
+import { getOutbox, markNeedsSignIn, syncNow } from './sync.js';
+
+const SYNC_EVERY_MS = 5 * 60 * 1000;
 
 const BOOK_KEY = 'farmledger.book';
 
@@ -17,11 +21,30 @@ function loadBook() {
 
 export default function App() {
   const missing = missingConfig();
-  const [user, setUser] = useState(() => (hasValidToken() ? getSavedUser() : null));
+  // Someone who has signed in before can open the app offline; the sign-in is
+  // only renewed when the app next talks to Google.
+  const [user, setUser] = useState(getSavedUser);
   const [book, setBook] = useState(loadBook);
   const [signingIn, setSigningIn] = useState(false);
   const [tab, setTab] = useState('add');
   const [error, setError] = useState('');
+
+  // Sync on opening, on coming back online, when the app is brought back to
+  // the screen, and every 5 minutes while it's open.
+  useEffect(() => {
+    if (!book) return undefined;
+    const run = () => syncNow(book.id);
+    const onVisible = () => document.visibilityState === 'visible' && run();
+    run();
+    window.addEventListener('online', run);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(() => document.visibilityState === 'visible' && run(), SYNC_EVERY_MS);
+    return () => {
+      window.removeEventListener('online', run);
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+    };
+  }, [book]);
 
   if (missing.length) return <MissingConfig missing={missing} />;
 
@@ -47,17 +70,27 @@ export default function App() {
     setBook(null);
   }
 
-  function handleSignOut() {
+  async function handleSignOut() {
+    const waiting = book ? (await getOutbox(book.id)).length : 0;
+    if (
+      waiting &&
+      !window.confirm(
+        `${waiting} change${waiting === 1 ? " hasn't" : "s haven't"} synced yet. They stay on this device and sync after the next sign-in. Sign out anyway?`,
+      )
+    )
+      return;
     signOut();
     setUser(null);
   }
 
-  // The access token lasts about an hour; when it runs out we ask again.
+  // The access token lasts about an hour. When it runs out the app keeps
+  // working from this device and the sync bar offers to sign in again.
   function handleExpired() {
-    setUser(null);
+    markNeedsSignIn();
   }
 
-  if (!user) {
+  // Connecting a sheet needs Google, so it needs a current sign-in.
+  if (!user || (!book && !hasValidToken())) {
     const saved = getSavedUser();
     return (
       <main className="screen center">
@@ -91,6 +124,7 @@ export default function App() {
       </header>
       {book ? (
         <>
+          <SyncBar book={book} onSignedIn={setUser} />
           {/* Both screens stay mounted so a half-filled form isn't lost when switching. */}
           <div hidden={tab !== 'add'}>
             <EntryForm book={book} user={user} onExpired={handleExpired} />

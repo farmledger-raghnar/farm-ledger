@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { NeedsSignIn, signIn } from './google.js';
-import { addListValues, readEntries, readLists, updateEntry } from './sheets.js';
+import { readEntries, readLists } from './sheets.js';
+import { cache, getOutbox, keys, markNeedsSignIn, pendingView, queueAdd, queueUpdate, subscribe, syncNow } from './sync.js';
 import { LABOUR_UNIT } from './template.js';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -10,6 +11,8 @@ const num = (v) => {
 };
 const round2 = (n) => Math.round(n * 100) / 100;
 const isDeleted = (e) => String(e.is_deleted).toUpperCase() === 'TRUE';
+// Drops the app's own markers before an entry is used as the "original" of an edit.
+const stripLocal = (e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('_')));
 const has = (list, value) => (list || []).some((x) => x.value.toLowerCase() === String(value).trim().toLowerCase());
 
 function localDate(offsetDays = 0) {
@@ -60,18 +63,25 @@ export default function EntriesView({ book, active }) {
   const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState(null);
 
+  // Google first; the copy on this device when offline. Changes still waiting
+  // to sync are laid on top, so the list always shows what you entered.
   async function load() {
     setLoading(true);
     setError(null);
+    let e, l;
     try {
-      const [e, l] = await Promise.all([readEntries(book.id), readLists(book.id)]);
-      setEntries(e);
-      setLists(l);
+      [e, l] = await Promise.all([readEntries(book.id), readLists(book.id)]);
+      await Promise.all([cache.set(keys.entries(book.id), e), cache.set(keys.lists(book.id), l)]);
     } catch (err) {
-      setError({ message: err.message, signIn: err instanceof NeedsSignIn || err.status === 401 });
-    } finally {
-      setLoading(false);
+      if (err instanceof NeedsSignIn || err.status === 401) markNeedsSignIn();
+      [e, l] = await Promise.all([cache.get(keys.entries(book.id)), cache.get(keys.lists(book.id))]);
+      if (!e) setError({ message: err.message });
     }
+    const pending = pendingView(await getOutbox(book.id));
+    const merged = (e || []).map((x) => (pending.updates[x.id] ? { ...x, ...pending.updates[x.id] } : x));
+    setEntries([...merged, ...pending.added]);
+    setLists(l || {});
+    setLoading(false);
   }
 
   // Reload whenever the Entries tab is opened, so new entries show up.
@@ -79,6 +89,20 @@ export default function EntriesView({ book, active }) {
     if (active) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, book.id]);
+
+  // …and after each sync while it's open.
+  const lastSyncCount = useRef(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(
+    () =>
+      subscribe((s) => {
+        if (lastSyncCount.current !== null && s.syncCount !== lastSyncCount.current && activeRef.current) load();
+        lastSyncCount.current = s.syncCount;
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [book.id],
+  );
 
   const live = useMemo(() => (entries || []).filter((e) => !isDeleted(e)), [entries]);
 
@@ -126,14 +150,18 @@ export default function EntriesView({ book, active }) {
     setEntries((list) => list.map((e) => (e.id === updated.id ? { ...e, ...updated } : e)));
   }
 
+  // Saved on this device straight away and synced in the background.
   async function setDeleted(entry, deleted) {
-    const updated = await updateEntry(book.id, entry, { is_deleted: deleted ? 'TRUE' : 'FALSE' });
+    const changes = { is_deleted: deleted ? 'TRUE' : 'FALSE' };
+    await queueUpdate(book.id, entry, changes);
+    const updated = { ...entry, ...changes, _pending: true };
     replaceEntry(updated);
+    syncNow(book.id);
     return updated;
   }
 
   async function handleDelete(entry) {
-    const updated = await setDeleted(entry, true);
+    const updated = await setDeleted(stripLocal(entry), true);
     setEditing(null);
     setToast({ text: `Deleted ${entry.category}${entry.item ? ` · ${entry.item}` : ''}`, undo: updated });
     setTimeout(() => setToast((t) => (t?.undo === updated ? null : t)), 8000);
@@ -143,7 +171,7 @@ export default function EntriesView({ book, active }) {
     const entry = toast.undo;
     setToast(null);
     try {
-      await setDeleted(entry, false);
+      await setDeleted(stripLocal(entry), false);
       setToast({ text: 'Entry restored' });
       setTimeout(() => setToast(null), 3000);
     } catch (err) {
@@ -170,7 +198,7 @@ export default function EntriesView({ book, active }) {
         onSaved={(updated) => {
           replaceEntry(updated);
           setEditing(null);
-          setToast({ text: 'Changes saved to the sheet' });
+          setToast({ text: navigator.onLine ? 'Changes saved' : "Changes saved on this phone. They'll sync when you're online." });
           setTimeout(() => setToast(null), 3000);
           readLists(book.id).then(setLists).catch(() => {});
         }}
@@ -288,7 +316,16 @@ export default function EntriesView({ book, active }) {
               {spent > 0 && <span className="muted">{money.format(spent)} spent</span>}
             </div>
             {day.entries.map((e) => (
-              <button key={e.id} className="entry-btn" onClick={() => setEditing(e)}>
+              <button
+                key={e.id}
+                className="entry-btn"
+                onClick={() => {
+                  if (e._new) {
+                    setToast({ text: 'This entry is still waiting to sync. You can edit it once it has synced.' });
+                    setTimeout(() => setToast(null), 4000);
+                  } else setEditing(e);
+                }}
+              >
                 <div className="entry-main">
                   <div>
                     {e.category}
@@ -297,6 +334,7 @@ export default function EntriesView({ book, active }) {
                   <small className="muted">
                     {[e.crop, e.plot, e.paid_by, e.vendor].filter(Boolean).join(' · ')}
                     {e.bill_link ? ' · Bill' : ''}
+                    {e._pending && <span className="pending-tag">{e._error ? ' · Not synced' : ' · Waiting to sync'}</span>}
                   </small>
                 </div>
                 <span className={e.type === 'income' ? 'in' : 'out'}>
@@ -375,15 +413,17 @@ function EditEntry({ entry, lists, bookId, onCancel, onSaved, onDelete }) {
         rate: form.rate ? num(form.rate) : '',
         amount: round2(num(amount)),
       };
-      const updated = await updateEntry(bookId, entry, changes);
+      // Saved on this device first, then synced (straight away when online).
+      await queueUpdate(bookId, stripLocal(entry), changes);
 
       const additions = [];
       for (const [list, key] of [['item', 'item'], ['unit', 'unit'], ['crop', 'crop'], ['season', 'season'], ['plot', 'plot'], ['person', 'paid_by'], ['payment_mode', 'payment_mode'], ['vendor', 'vendor']]) {
         const v = changes[key];
         if (v && !has(lists[list], v)) additions.push({ list, value: v, ...(list === 'item' ? { belongsTo: changes.category, unit: changes.unit } : {}) });
       }
-      if (additions.length) await addListValues(bookId, additions);
-      onSaved(updated);
+      if (additions.length) await queueAdd(bookId, { entries: [], additions });
+      syncNow(bookId);
+      onSaved({ ...entry, ...changes, _pending: true });
     } catch (err) {
       setError({ message: err.message, signIn: err instanceof NeedsSignIn || err.status === 401 });
       setBusy('');

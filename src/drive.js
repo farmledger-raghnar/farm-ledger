@@ -44,14 +44,22 @@ export async function uploadBill(folderId, prepared, name, description) {
     `\r\n--${boundary}--`,
   ]);
 
-  const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink',
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body,
-    },
-  );
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      },
+    );
+  } catch {
+    const err = new Error("You're offline. The bill will upload when you're back online.");
+    err.offline = true;
+    throw err;
+  }
   if (!res.ok) {
     const err = new Error(
       res.status === 401

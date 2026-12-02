@@ -175,3 +175,22 @@ select { font: inherit; font-size: 15px; color: var(--text); background: var(--c
 .bill-link { font-size: 14px; }
 button.danger { background: var(--red); border-color: var(--red); color: #fff; }
 button.danger-outline { color: var(--red); border-color: var(--red); background: transparent; }
+
+/* Stage 4: sync status */
+.syncbar { max-width: 520px; margin: 0 auto; padding: 7px 16px; font-size: 13px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 57px; z-index: 4; }
+.syncbar-row { display: flex; align-items: center; gap: 8px; }
+.syncbar-text { flex: 1; min-width: 0; }
+.syncbar button { padding: 4px 10px; font-size: 13px; }
+.syncbar button.quiet { border: none; background: none; color: var(--green); padding: 4px 2px; }
+.syncbar .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--green); }
+.syncbar.busy .dot { background: var(--muted); animation: pulse 1s infinite alternate; }
+.syncbar.warn { background: #fff8e1; color: #6d4c00; }
+.syncbar.warn .dot { background: #f9a825; }
+.syncbar.offline { background: var(--bg); color: var(--muted); }
+.syncbar.offline .dot { background: var(--muted); }
+@media (prefers-color-scheme: dark) { .syncbar.warn { background: #3a3014; color: #ffe08a; } }
+.syncbar-failed { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--red-soft); color: var(--red); display: flex; flex-direction: column; gap: 6px; }
+.syncbar-failed div { overflow-wrap: anywhere; }
+.pending-tag { color: #b26a00; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .pending-tag { color: #ffcc80; } }
+@keyframes pulse { from { opacity: .3; } to { opacity: 1; } }

@@ -12,12 +12,24 @@ import {
 
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
+export function offlineError() {
+  const err = new Error("You're offline. Changes are kept on this device and sync when you're back online.");
+  err.offline = true;
+  return err;
+}
+
 async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(BASE + path, {
-    method,
-    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw offlineError(); // fetch only throws when the network can't be reached
+  }
   if (!res.ok) {
     let detail = '';
     try {
@@ -263,6 +275,14 @@ export function addEntries(id, entries) {
   return appendRecords(id, TABS.entries, entries);
 }
 
+// The ids already in the sheet, used by sync so a retried save never adds a row twice.
+export async function readEntryIds(id) {
+  const headers = await headersOf(id, TABS.entries);
+  const col = columnLetter(headers.indexOf('id'));
+  const data = await api(`/${id}/values/${range(TABS.entries, `${col}2:${col}`)}`);
+  return new Set((data.values || []).map((r) => String(r[0])));
+}
+
 // Every entry, including deleted ones (the caller filters).
 export function readEntries(id) {
   return readRecords(id, TABS.entries).then((rows) => rows.filter((r) => r.id));
@@ -271,7 +291,7 @@ export function readEntries(id) {
 // Rewrites one entry's row. The row is found by its id just before writing,
 // because rows can move if someone sorts or deletes rows in the sheet.
 // If someone else changed the entry since it was loaded, nothing is written.
-export async function updateEntry(id, original, changes) {
+export async function updateEntry(id, original, changes, { force = false } = {}) {
   const headers = await headersOf(id, TABS.entries, true);
   const idCol = columnLetter(headers.indexOf('id'));
   const ids = await api(`/${id}/values/${range(TABS.entries, `${idCol}:${idCol}`)}`);
@@ -285,7 +305,7 @@ export async function updateEntry(id, original, changes) {
   const current = await api(`/${id}/values/${rowRange}?valueRenderOption=UNFORMATTED_VALUE`);
   const cells = current.values?.[0] || [];
   const stored = Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? '']));
-  if (String(stored.updated_at) !== String(original.updated_at)) {
+  if (!force && String(stored.updated_at) !== String(original.updated_at)) {
     const err = new Error('Someone changed this entry while you were editing. Refresh the list and try again.');
     err.conflict = true;
     throw err;
