@@ -135,10 +135,10 @@ export function ensureSchema(id) {
 
 async function runEnsureSchema(id) {
   const meta = await readMeta(id);
-  if (meta.template !== TEMPLATE_NAME) throw new Error('This sheet is not set up for Farm Ledger any more.');
+  if (meta.template !== TEMPLATE_NAME) throw new Error('This sheet is not set up for RUVO any more.');
   const version = Number(meta.schema_version || 0);
   if (version > SCHEMA_VERSION)
-    throw new Error('This sheet was set up by a newer version of Farm Ledger. Refresh the page to get the latest app.');
+    throw new Error('This sheet was set up by a newer version of RUVO. Refresh the page to get the latest app.');
 
   if (version < 2) {
     const headers = await headersOf(id, TABS.entries, true);

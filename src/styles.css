@@ -333,3 +333,8 @@ a { color: var(--green); }
   }
 }
 .toast { background: rgba(14, 40, 30, 0.88); color: #fff; }
+
+/* App name on the sign-in screen */
+.app-name { font-size: 2.5rem; font-weight: 800; letter-spacing: 0.12em; margin: 4px 0 0; }
+.tagline { margin: -6px 0 6px; font-size: 1rem; font-style: italic; color: var(--green-text); }
+.brand-name { letter-spacing: 0.08em; font-weight: 800; }

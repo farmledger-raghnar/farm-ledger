@@ -132,8 +132,9 @@ export default function App() {
     return (
       <main className="screen center">
         <Logo />
-        <h1>Farm Ledger</h1>
-        <p className="muted">Record farm expenses and income straight into your Google Sheet.</p>
+        <h1 className="app-name">RUVO</h1>
+        <p className="tagline">Every rupee has a record</p>
+        <p className="muted">Farm expenses, income and bills, straight into your Google Sheet.</p>
         <button className="primary wide" onClick={handleSignIn} disabled={signingIn}>
           {signingIn ? 'Waiting for Google…' : saved ? `Continue as ${saved.name}` : 'Sign in with Google'}
         </button>
@@ -149,8 +150,8 @@ export default function App() {
         <div className="brand">
           <Logo small />
           <div>
-            <div className="brand-name">{book ? book.title : 'Farm Ledger'}</div>
-            <div className="brand-sub">{user.email}</div>
+            <div className="brand-name">RUVO</div>
+            <div className="brand-sub">{book ? `${book.title} · ${user.email}` : user.email}</div>
           </div>
         </div>
         <Menu

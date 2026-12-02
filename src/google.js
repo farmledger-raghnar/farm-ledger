@@ -131,7 +131,7 @@ function storeToken(response) {
   }
   if (!window.google.accounts.oauth2.hasGrantedAllScopes(response, DRIVE_FILE)) {
     throw new Error(
-      'The Google Drive permission was not ticked. Sign in again and tick the box that lets Farm Ledger use the files you choose.',
+      'The Google Drive permission was not ticked. Sign in again and tick the box that lets RUVO use the files you choose.',
     );
   }
   token = response.access_token;
@@ -246,7 +246,7 @@ export function confirmSheetInPicker(sheetId) {
       .setIncludeFolders(false);
     if (sheetId) view.setFileIds(sheetId);
     return view;
-  }, 'Select your Farm Ledger sheet, then click Select');
+  }, 'Select your ledger sheet, then click Select');
 }
 
 // For the bills folder. If someone already chose it for this sheet, it is shown

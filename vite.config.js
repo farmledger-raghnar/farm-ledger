@@ -14,9 +14,9 @@ export default defineConfig(({ command, isPreview }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Farm Ledger',
-        short_name: 'Farm Ledger',
-        description: 'Record farm expenses, income and bills into your Google Sheet.',
+        name: 'RUVO · Every rupee has a record',
+        short_name: 'RUVO',
+        description: 'Every rupee has a record. Farm expenses, income and bills, straight into your Google Sheet.',
         lang: 'en-IN',
         start_url: './',
         scope: './',

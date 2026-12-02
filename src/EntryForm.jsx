@@ -324,7 +324,7 @@ export default function EntryForm({ book }) {
               ext: bill.prepared.ext,
               type: bill.prepared.type,
               name: billFileName({ date, category, vendor: vendor.trim() }),
-              description: `Farm Ledger bill: ${category}${vendor ? `, ${vendor}` : ''}, ${date}`,
+              description: `RUVO bill: ${category}${vendor ? `, ${vendor}` : ''}, ${date}`,
               folderId: bill.folderId,
               billId,
             }

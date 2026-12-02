@@ -36,7 +36,7 @@ export default function ConnectSheet({ user, onConnected, onExpired }) {
         );
       }
       if (sheet.status === 'newer') {
-        throw new Error('This sheet was set up by a newer version of Farm Ledger. Update the app, then try again.');
+        throw new Error('This sheet was set up by a newer version of RUVO. Update the app, then try again.');
       }
       if (sheet.status === 'blank') {
         setStatus('Setting up the tabs and headers…');
@@ -65,7 +65,7 @@ export default function ConnectSheet({ user, onConnected, onExpired }) {
       <h1>Connect your farm sheet</h1>
       <p className="muted">
         Paste the link to your Google Sheet. If it's blank, the app sets up the tabs for you. If a friend shared a
-        Farm Ledger sheet with you, paste that link.
+        RUVO sheet with you, paste that link.
       </p>
       <form onSubmit={handleConnect} className="stack">
         <label className="field">
