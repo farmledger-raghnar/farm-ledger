@@ -152,11 +152,12 @@ export default function App() {
           <Logo small />
           <div>
             <div className="brand-name">RUVO</div>
-            <div className="brand-sub">{book ? `${book.title} · ${user.email}` : user.email}</div>
+            {book && <div className="brand-sub">{book.title}</div>}
           </div>
         </div>
         <Menu
           book={book}
+          email={user.email}
           onChangeSheet={handleChangeSheet}
           onSignOut={handleSignOut}
         />
@@ -194,7 +195,7 @@ export default function App() {
   );
 }
 
-function Menu({ book, onChangeSheet, onSignOut }) {
+function Menu({ book, email, onChangeSheet, onSignOut }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="menu">
@@ -203,6 +204,12 @@ function Menu({ book, onChangeSheet, onSignOut }) {
       </button>
       {open && (
         <div className="menu-list" onClick={() => setOpen(false)}>
+          {email && (
+            <div className="menu-account">
+              Signed in as
+              <span>{email}</span>
+            </div>
+          )}
           {book && (
             <a href={sheetUrl(book.id)} target="_blank" rel="noreferrer">
               Open sheet in Google Sheets
