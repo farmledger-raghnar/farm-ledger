@@ -43,9 +43,14 @@ function loadScript(src) {
 let token = null;
 let tokenExpiry = 0;
 
+// Kept on this device (not just this tab) until it runs out after about an
+// hour, so closing and reopening the app doesn't ask for a sign-in.
 (function restoreToken() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+    const old = sessionStorage.getItem(TOKEN_KEY); // where earlier versions kept it
+    if (old && !localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, old);
+    sessionStorage.removeItem(TOKEN_KEY);
+    const saved = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
     if (saved && saved.expiry > Date.now()) {
       token = saved.token;
       tokenExpiry = saved.expiry;
@@ -79,31 +84,44 @@ export function getSavedUser() {
   }
 }
 
-// Must be called from a button click: Google opens a popup.
-export async function signIn() {
+// ---- Getting a new token ---------------------------------------------------
+
+// Google opens a small window for this, and browsers only allow that straight
+// after a tap. Someone who has said yes before isn't asked anything: the
+// window closes by itself. Their password is only needed if they've signed out
+// of Google on this device.
+let tokenClient = null;
+let waiting = null; // {resolve, reject} for the request in progress
+let inflight = null;
+const renewListeners = new Set();
+
+function errorText(err) {
+  return err?.type === 'popup_closed'
+    ? 'The Google window was closed before sign-in finished.'
+    : err?.type === 'popup_failed_to_open'
+      ? 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.'
+      : 'Google sign-in did not finish. Try again.';
+}
+
+async function getTokenClient() {
+  if (tokenClient) return tokenClient;
   await loadScript('https://accounts.google.com/gsi/client');
-  const saved = getSavedUser();
-
-  const response = await new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID,
-      scope: SCOPES,
-      login_hint: saved?.email,
-      callback: resolve,
-      error_callback: (err) =>
-        reject(
-          new Error(
-            err?.type === 'popup_closed'
-              ? 'The Google window was closed before sign-in finished.'
-              : err?.type === 'popup_failed_to_open'
-                ? 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.'
-                : 'Google sign-in did not finish. Try again.',
-          ),
-        ),
-    });
-    client.requestAccessToken({ prompt: '' });
+  tokenClient = window.google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPES,
+    login_hint: getSavedUser()?.email,
+    callback: (response) => waiting?.resolve(response),
+    error_callback: (err) => waiting?.reject(new Error(errorText(err))),
   });
+  return tokenClient;
+}
 
+// Loads Google's sign-in script early, so a later tap can open the window at once.
+export function prepareSignIn() {
+  if (!missingConfig().length && navigator.onLine) getTokenClient().catch(() => {});
+}
+
+function storeToken(response) {
   if (response.error) {
     throw new Error(
       response.error === 'access_denied'
@@ -116,10 +134,33 @@ export async function signIn() {
       'The Google Drive permission was not ticked. Sign in again and tick the box that lets Farm Ledger use the files you choose.',
     );
   }
-
   token = response.access_token;
   tokenExpiry = Date.now() + (Number(response.expires_in) - 60) * 1000;
-  sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiry: tokenExpiry }));
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiry: tokenExpiry }));
+}
+
+function requestToken(client) {
+  if (!inflight) {
+    inflight = new Promise((resolve, reject) => {
+      waiting = { resolve, reject };
+      // If Google never answers (window blocked or left open), stop waiting.
+      setTimeout(() => reject(new Error('Google sign-in did not finish. Try again.')), 120000);
+      client.requestAccessToken({ prompt: '' });
+    })
+      .then(storeToken)
+      .finally(() => {
+        inflight = null;
+        waiting = null;
+      });
+  }
+  return inflight;
+}
+
+// Must be called from a button click.
+export async function signIn() {
+  const saved = getSavedUser();
+  await requestToken(await getTokenClient());
+  renewListeners.forEach((fn) => fn());
 
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${token}` },
@@ -133,13 +174,36 @@ export async function signIn() {
   return user;
 }
 
+// Called after a token is renewed, e.g. to sync what was waiting.
+export function onTokenRenewed(fn) {
+  renewListeners.add(fn);
+  return () => renewListeners.delete(fn);
+}
+
+// When the sign-in has run out (or is about to), the next tap on any button
+// quietly renews it, so the "Sign in" button is rarely needed.
+const RENEW_BEFORE_MS = 5 * 60 * 1000;
+export function renewOnTap() {
+  const onTap = (e) => {
+    if (!e.target.closest?.('button, a, [role="button"]')) return;
+    if (inflight || !tokenClient || !getSavedUser() || !navigator.onLine) return;
+    if (token && Date.now() < tokenExpiry - RENEW_BEFORE_MS) return;
+    requestToken(tokenClient).then(
+      () => renewListeners.forEach((fn) => fn()),
+      () => {}, // the sync bar still offers "Sign in"
+    );
+  };
+  document.addEventListener('click', onTap, true);
+  return () => document.removeEventListener('click', onTap, true);
+}
+
 export function signOut() {
   if (token && window.google?.accounts?.oauth2) {
     window.google.accounts.oauth2.revoke(token, () => {});
   }
   token = null;
   tokenExpiry = 0;
-  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 }
 

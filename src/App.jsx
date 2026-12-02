@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getSavedUser, hasValidToken, missingConfig, signIn, signOut } from './google.js';
+import { getSavedUser, hasValidToken, missingConfig, onTokenRenewed, prepareSignIn, renewOnTap, signIn, signOut } from './google.js';
 import ConnectSheet from './ConnectSheet.jsx';
 import EntryForm from './EntryForm.jsx';
 import EntriesView from './EntriesView.jsx';
@@ -30,6 +30,18 @@ export default function App() {
   const [tab, setTab] = useState('add');
   const [error, setError] = useState('');
 
+  // Google's sign-in script is loaded early, and an expired sign-in is renewed
+  // by the next tap on a button.
+  useEffect(() => {
+    prepareSignIn();
+    window.addEventListener('online', prepareSignIn);
+    const stop = renewOnTap();
+    return () => {
+      stop();
+      window.removeEventListener('online', prepareSignIn);
+    };
+  }, []);
+
   // Sync on opening, on coming back online, when the app is brought back to
   // the screen, and every 5 minutes while it's open.
   useEffect(() => {
@@ -37,10 +49,12 @@ export default function App() {
     const run = () => syncNow(book.id);
     const onVisible = () => document.visibilityState === 'visible' && run();
     run();
+    const stopRenewed = onTokenRenewed(run);
     window.addEventListener('online', run);
     document.addEventListener('visibilitychange', onVisible);
     const timer = setInterval(() => document.visibilityState === 'visible' && run(), SYNC_EVERY_MS);
     return () => {
+      stopRenewed();
       window.removeEventListener('online', run);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
